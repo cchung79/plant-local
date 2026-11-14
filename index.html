@@ -131,7 +131,7 @@ a { color: var(--green); }
 </style>
 </head>
 <body>
-<header><h1 id="title">우리 집 식물 <span class="ver">v51</span></h1><div class="sub" id="today"></div><button id="ssync" class="hsens" hidden></button></header>
+<header><h1 id="title">우리 집 식물 <span class="ver">v52</span></h1><div class="sub" id="today"></div><button id="ssync" class="hsens" hidden></button></header>
 <main id="view"></main>
 <nav>
   <button data-tab="todo" class="on">할 일</button>
@@ -141,9 +141,9 @@ a { color: var(--green); }
 </nav>
 <div class="toast" id="toast"></div>
 
-<script src="online.js?v=51"></script>
-<script src="sensor.js?v=51"></script>
-<script src="sync.js?v=51"></script>
+<script src="online.js?v=52"></script>
+<script src="sensor.js?v=52"></script>
+<script src="sync.js?v=52"></script>
 <script id="seed" type="application/json">{"version": 1, "source": "", "seasons": {"warm": [3, 10], "cold": [11, 2]}, "plants": []}</script>
 <script>
 "use strict";
@@ -790,11 +790,13 @@ function litres(p) {
   if (!p.waterL && !plus) return "";
   return ` · <span class="nw">💧${p.waterL ? p.waterL + "L" : ""}${plus ? ` <span class="plus">${signedL(plus)}</span>` : ""}</span>`;
 }
+const ROUND_DAYS = 7;
 function waterRound(p) {
   const ws = logsOf(p.id, "water").filter(l => l.date <= today());        // newest first
   const main = ws.find(l => !l.extra) || null;
-  const extras = ws.filter(l => l.extra && (!main || l.date >= main.date) && diff(l.date, today()) <= 2).reverse();
-  if (!extras.length && (!main || diff(main.date, today()) > 2)) return null;
+  // a round keeps adding up for a week (a pot given 추가 every day for days); the 한 일 lists still show 3 days
+  const extras = ws.filter(l => l.extra && (!main || l.date >= main.date) && diff(l.date, today()) < ROUND_DAYS).reverse();
+  if (!extras.length && (!main || diff(main.date, today()) >= ROUND_DAYS)) return null;
   const base = main ? Number(main.amount ?? p.waterL) || 0 : 0, plus = extras.reduce((a, l) => a + (Number(l.amount) || 0), 0);
   return { main, extras, plus: r2(plus), total: r2(base + plus) };
 }
@@ -917,7 +919,7 @@ pruneTrash();
 const removed = dedupe(); if (removed) setTimeout(() => toast(`같은 날 중복 기록 ${removed}건을 정리했습니다`), 300);
 save(); render();
 // ---- updates: check on every open/return; when a new version takes over, reload once (not while a plant is open) ----
-const APP_VERSION = "51";
+const APP_VERSION = "52";
 let pendingReload = false;
 if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname))) {
   const hadController = !!navigator.serviceWorker.controller;
