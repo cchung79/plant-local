@@ -131,7 +131,7 @@ a { color: var(--green); }
 </style>
 </head>
 <body>
-<header><h1 id="title">우리 집 식물 <span class="ver">v52</span></h1><div class="sub" id="today"></div><button id="ssync" class="hsens" hidden></button></header>
+<header><h1 id="title">우리 집 식물 <span class="ver">v53</span></h1><div class="sub" id="today"></div><button id="ssync" class="hsens" hidden></button></header>
 <main id="view"></main>
 <nav>
   <button data-tab="todo" class="on">할 일</button>
@@ -141,9 +141,9 @@ a { color: var(--green); }
 </nav>
 <div class="toast" id="toast"></div>
 
-<script src="online.js?v=52"></script>
-<script src="sensor.js?v=52"></script>
-<script src="sync.js?v=52"></script>
+<script src="online.js?v=53"></script>
+<script src="sensor.js?v=53"></script>
+<script src="sync.js?v=53"></script>
 <script id="seed" type="application/json">{"version": 1, "source": "", "seasons": {"warm": [3, 10], "cold": [11, 2]}, "plants": []}</script>
 <script>
 "use strict";
@@ -779,11 +779,13 @@ view.addEventListener("change", e => {
 // one plant's watering (처음 관수 + 추가 관수, up to 3 days): the box shows the total and is always visible,
 // under the place "10/24 4L · 10/25 +1L" (each 추가 can be tapped to change/remove), a [+ 추가] button, ✓ marks
 const r2 = n => Math.round(n * 100) / 100;
-// 추가 관수 of the last round (since the newest first watering), summed: shown beside 1회 용수량 so the next watering
-// can repeat it ("💧4L +1.5L")
+// the last round's total (처음 + 추가, −0.5 included) told against today's 1회 용수량, so "💧5L +1L" adds up to what was
+// given last time (4L + 2L = 6L) even after 1회 용수량 was raised; without a 1회 용수량 it is the 추가 sum alone
 function lastPlus(p) {
   const ws = logsOf(p.id, "water").filter(l => l.date <= today()), main = ws.find(l => !l.extra);
-  return r2(ws.filter(l => l.extra && (!main || l.date >= main.date)).reduce((a, l) => a + (Number(l.amount) || 0), 0));
+  const plus = ws.filter(l => l.extra && (!main || l.date >= main.date)).reduce((a, l) => a + (Number(l.amount) || 0), 0);
+  if (!p.waterL || !main) return r2(plus);
+  return r2(Number(main.amount ?? p.waterL) + plus - p.waterL);
 }
 function litres(p) {
   const plus = lastPlus(p);
@@ -919,7 +921,7 @@ pruneTrash();
 const removed = dedupe(); if (removed) setTimeout(() => toast(`같은 날 중복 기록 ${removed}건을 정리했습니다`), 300);
 save(); render();
 // ---- updates: check on every open/return; when a new version takes over, reload once (not while a plant is open) ----
-const APP_VERSION = "52";
+const APP_VERSION = "53";
 let pendingReload = false;
 if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname))) {
   const hadController = !!navigator.serviceWorker.controller;
