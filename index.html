@@ -58,15 +58,13 @@ button.badge.amt { border: 0; font: inherit; font-size: 14px; padding: 5px 10px;
 .btn.ghost { background: var(--bg); color: var(--ink); border: 1px solid var(--line); font-weight: 500; }
 .wparts span { white-space: nowrap; margin-right: 8px; }
 /* 오늘 할 일: name | last date · interval | badge, one row per schedule; [미룸] under the dates */
-.tcard { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 8px; row-gap: 4px; align-items: center; }
-.tcard .main { grid-column: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tcard { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; row-gap: 5px; align-items: center; }
+.tcard .main { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; min-width: 0; margin-bottom: 2px; }
 .tcard .main img { width: 44px; height: 44px; object-fit: cover; border-radius: 10px; flex: none; }
 .tcard .main > div { min-width: 0; }
 .tcard .name { word-break: keep-all; }
-.nw { white-space: nowrap; }
-.plus { color: var(--blue); font-weight: 700; }
-.tcard .pv { grid-column: 2; font-size: 12px; color: var(--sub); white-space: nowrap; justify-self: end; }
-.tcard .bd { grid-column: 3; justify-self: end; }
+.tcard .pv { grid-column: 1; font-size: 13px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tcard .bd { grid-column: 2; justify-self: end; }
 .tcard .snz { padding: 2px 12px; font-size: 13px; border-radius: 999px; }
 .tcard .snzbox { grid-column: 1 / -1; margin-top: 6px; }
 .amtbox [data-sd] { background: var(--blue); color: #fff; }
@@ -131,7 +129,7 @@ a { color: var(--green); }
 </style>
 </head>
 <body>
-<header><h1 id="title">우리 집 식물 <span class="ver">v53</span></h1><div class="sub" id="today"></div><button id="ssync" class="hsens" hidden></button></header>
+<header><h1 id="title">우리 집 식물 <span class="ver">v54</span></h1><div class="sub" id="today"></div><button id="ssync" class="hsens" hidden></button></header>
 <main id="view"></main>
 <nav>
   <button data-tab="todo" class="on">할 일</button>
@@ -141,9 +139,9 @@ a { color: var(--green); }
 </nav>
 <div class="toast" id="toast"></div>
 
-<script src="online.js?v=53"></script>
-<script src="sensor.js?v=53"></script>
-<script src="sync.js?v=53"></script>
+<script src="online.js?v=54"></script>
+<script src="sensor.js?v=54"></script>
+<script src="sync.js?v=54"></script>
 <script id="seed" type="application/json">{"version": 1, "source": "", "seasons": {"warm": [3, 10], "cold": [11, 2]}, "plants": []}</script>
 <script>
 "use strict";
@@ -327,18 +325,28 @@ function plantRow(p) {
 }
 // 오늘 할 일 and 다음 일정 cards: between the name and each badge, the last date it was given and the interval ("10/18 · 7일마다"),
 // and under them [미룸] — opens 2일 / 5일 / 7일 / 취소 in the card (from today; the card moves to 다음 일정)
+// "물 10/2 · 따뜻 30일" — the last date and this round's interval with the season it belongs to (after 11/1 a round
+// begun in October still runs on the 따뜻 interval); "비료 8/20 · 물 2번에 1번"
+const SEASON_SHORT = { warm: "따뜻", cold: "추운" };
 function prevText(p, kind) {
-  const l = last(p.id, kind), iv = roundInterval(p, kind, l);
-  return `${l ? md(l.date) : "기록 없음"}${kind === "fert" && fertByWater(p) ? ` · 물 ${fertEvery(p)}번에 1번` : iv ? ` · ${iv}일마다` : ""}`;
+  const l = last(p.id, kind), iv = roundInterval(p, kind, l), head = kind === "water" ? "물" : "비료";
+  const per = kind === "fert" && fertByWater(p) ? `물 ${fertEvery(p)}번에 1번` : iv ? `${l ? SEASON_SHORT[season(l.date)] + " " : ""}${iv}일` : "";
+  if (!l) return kind === "water" && iv ? `물 · ${SEASON_SHORT[season(today())]} ${iv}일` : head;
+  return `${head} ${md(l.date)}${per ? ` · ${per}` : ""}`;
 }
-function todayRow(p, canSnooze = true) {   // canSnooze=false: 다음 일정 — the dates only
+// a card: name and place across the whole width, then one line per schedule — "물 10/8 · 따뜻 10일" on the left, its badge
+// on the right — then 분무, then [미룸] under the badges (canSnooze=false: 다음 일정·식물 탭 — no 미룸)
+function todayRow(p, canSnooze = true) {
   const kinds = ["water", "fert"].filter(k => !due(p, k).none);
-  const cells = kinds.map((k, i) => `<div class="pv" style="grid-row:${i + 1}">${prevText(p, k)}</div><div class="bd" style="grid-row:${i + 1}">${badge(p, k)}</div>`).join("") +
-    (mistMode(p) === "water" && kinds.includes("water") ? `<div class="bd" style="grid-row:${kinds.length + 1}"><span class="badge b-mist">분무 같이</span></div>` : "");
-  if (mistMode(p) === "water" && kinds.includes("water")) kinds.push("mist");
+  // the right column fills from the top: 물 badge on the 물 line, then whatever is next (비료 · 분무 · 미룸) — no empty rows
+  const left = kinds.map(k => prevText(p, k)), right = [badge(p, "water"), kinds.includes("fert") ? badge(p, "fert") : ""].filter(Boolean);
+  if (!kinds.includes("water")) right.splice(0, right.length, ...kinds.map(k => badge(p, k)).filter(Boolean));
+  if (mistMode(p) === "water" && kinds.includes("water")) right.push(`<span class="badge b-mist">분무 같이</span>`);
+  if (canSnooze) right.push(`<button class="btn ghost snz" data-snz="${p.id}">미룸</button>`);
+  const lines = Array.from({ length: Math.max(left.length, right.length) }, (_, i) => `<div class="pv">${left[i] || ""}</div><div class="bd">${right[i] || ""}</div>`);
   return `<div class="card plant tcard" data-open="${p.id}">
-    <div class="main" style="grid-row:1 / ${kinds.length + (canSnooze ? 2 : 1)}">${p.photo ? `<img src="${p.photo}" alt="">` : ""}<div><div class="name">${esc(p.name)}</div><div class="loc">${esc(p.location)}${litres(p)}${moistBadge(p)}</div></div></div>
-    ${cells}${canSnooze ? `<div class="pv" style="grid-row:${kinds.length + 1}"><button class="btn ghost snz" data-snz="${p.id}">미룸</button></div>` : ""}</div>`;
+    <div class="main">${p.photo ? `<img src="${p.photo}" alt="">` : ""}<div><div class="name">${esc(p.name)}</div><div class="loc">${esc(p.location)}${litres(p)}${moistBadge(p)}</div></div></div>
+    ${lines.join("")}</div>`;
 }
 const SNOOZE = [2, 5, 7];
 function openSnooze(btn) {
@@ -404,7 +412,7 @@ function renderTodo() {
 function renderPlants() {
   const byLoc = {};
   for (const p of db.plants) (byLoc[p.location || "위치 없음"] ??= []).push(p);
-  view.innerHTML = Object.keys(byLoc).sort().map(l => `<h2>${esc(l)} · ${byLoc[l].length}</h2>${byLoc[l].map(plantRow).join("")}`).join("") +
+  view.innerHTML = Object.keys(byLoc).sort().map(l => `<h2>${esc(l)} · ${byLoc[l].length}</h2>${byLoc[l].map(p => todayRow(p, false)).join("")}`).join("") +
     `<button class="btn btn-ghost" style="width:100%;margin-top:8px" id="add">+ 식물 추가</button>`;
   document.getElementById("add").onclick = () => openAddPlant();
 }
@@ -528,7 +536,7 @@ function drawPlant(p, isNew) {
     <div class="small">${esc(p.species)} · ${esc(p.location)}</div>
     <div class="card" style="margin-top:10px">
       <div class="row2" style="margin-bottom:8px">
-        <div><div class="small">물</div><b>${dueText(wd) || "—"}</b><div class="small">${lw ? `마지막 ${md(lw.date)} (${diff(lw.date, today())}일 전) · 아래 기록 기준` : "기록 없음"}</div></div>
+        <div><div class="small">물</div><b>${dueText(wd) || "—"}</b><div class="small">${lw ? `마지막 ${md(lw.date)} (${diff(lw.date, today())}일 전) · 아래 기록 기준` : "기록 없음"}</div>${lw && season(lw.date) !== season(today()) && p.water[season(lw.date)] && p.water[season(today())] && p.water[season(lw.date)] !== p.water[season(today())] ? `<div class="small">이번 ${SEASON_SHORT[season(lw.date)]} ${p.water[season(lw.date)]}일 · 다음부터 ${SEASON_SHORT[season(today())]} ${p.water[season(today())]}일</div>` : ""}</div>
         <div><div class="small">비료</div><b>${fd.none ? (p.fert.on ? "이번 계절 안 함" : "비료 일정 꺼짐") : fd.withWater ? "다음 물 줄 때" : fd.rest ? `${md(fd.date)} 물 줄 때` : dueText(fd)}</b>${fertByWater(p) ? `<div class="small">물 ${fertEvery(p)}번에 1번${fd.rest ? ` · ${fertOff()[0]}~${fertOff()[1]}월 쉼` : ""}</div>` : ""}<div class="small">${lf ? `마지막 ${md(lf.date)} (${diff(lf.date, today())}일 전)` : "기록 없음"}</div></div>
       </div>
       <div class="small">흙 수분: ${m ? `<b>${m.value}%</b> (${md(m.date)}) · 기준 ${p.moistureMin}% 이하면 물` : `아직 안 잼 · 기준 ${p.moistureMin}% 이하면 물`}</div>
@@ -921,7 +929,7 @@ pruneTrash();
 const removed = dedupe(); if (removed) setTimeout(() => toast(`같은 날 중복 기록 ${removed}건을 정리했습니다`), 300);
 save(); render();
 // ---- updates: check on every open/return; when a new version takes over, reload once (not while a plant is open) ----
-const APP_VERSION = "53";
+const APP_VERSION = "54";
 let pendingReload = false;
 if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname))) {
   const hadController = !!navigator.serviceWorker.controller;
