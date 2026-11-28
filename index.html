@@ -49,6 +49,7 @@ h2 { font-size: 15px; color: var(--sub); margin: 18px 0 8px; font-weight: 600; }
 button.badge.amt { border: 0; font: inherit; font-size: 14px; padding: 5px 10px; cursor: pointer; }
 .todayamt { flex: none; display: flex; align-items: center; gap: 4px; font-size: 15px; color: var(--sub); flex-wrap: wrap; justify-content: flex-end; max-width: 52%; }
 .card.done { flex-wrap: wrap; }
+.card.done.fin, .mistcard.fin { opacity: .6; }
 .todayamt:has(.amtbox) { flex-basis: 100%; max-width: 100%; order: 3; margin-top: 8px; justify-content: flex-end; }
 .amtbox.quick { white-space: nowrap; display: flex; align-items: center; justify-content: flex-end; gap: 8px; font-size: 15px; }
 .amtbox.quick .btn { padding: 9px 14px; font-size: 16px; white-space: nowrap; }
@@ -129,7 +130,7 @@ a { color: var(--green); }
 </style>
 </head>
 <body>
-<header><h1 id="title">우리 집 식물 <span class="ver">v54</span></h1><div class="sub" id="today"></div><button id="ssync" class="hsens" hidden></button></header>
+<header><h1 id="title">우리 집 식물 <span class="ver">v55</span></h1><div class="sub" id="today"></div><button id="ssync" class="hsens" hidden></button></header>
 <main id="view"></main>
 <nav>
   <button data-tab="todo" class="on">할 일</button>
@@ -139,9 +140,9 @@ a { color: var(--green); }
 </nav>
 <div class="toast" id="toast"></div>
 
-<script src="online.js?v=54"></script>
-<script src="sensor.js?v=54"></script>
-<script src="sync.js?v=54"></script>
+<script src="online.js?v=55"></script>
+<script src="sensor.js?v=55"></script>
+<script src="sync.js?v=55"></script>
 <script id="seed" type="application/json">{"version": 1, "source": "", "seasons": {"warm": [3, 10], "cold": [11, 2]}, "plants": []}</script>
 <script>
 "use strict";
@@ -244,9 +245,9 @@ function mistDue() {                  // {date, days, plants} or null when no pl
   const date = l ? addDays(l.date, mistDays()[season(l.date)] || 7) : today();
   return { date, days: diff(today(), date), plants: ps, last: l?.date };
 }
-function mistCard(m, now) {
-  return `<div class="card mistcard"><div class="main"><div class="name">분무 · ${m.plants.length}그루</div>
-    <div class="loc">${m.plants.map(p => `<span class="nw">${esc(p.name)}</span>`).join(" · ")}</div></div>${now ? `<button class="btn" id="mistdone">완료</button>` : ""}</div>`;
+function mistCard(m, now) {      // now: true = [완료], "done" = misted today → 「완료 ✓」 (tap = undo) until the day ends
+  return `<div class="card mistcard${now === "done" ? " fin" : ""}"><div class="main"><div class="name">분무 · ${m.plants.length}그루</div>
+    <div class="loc">${m.plants.map(p => `<span class="nw">${esc(p.name)}</span>`).join(" · ")}</div></div>${now === "done" ? `<button class="btn ghost" id="mistundo">완료 ✓</button>` : now ? `<button class="btn" id="mistdone">완료</button>` : ""}</div>`;
 }
 function mistDone() {
   const ls = mistGroup().map(p => ({ id: uid(), plant: p.id, type: "mist", date: today() }));
@@ -375,7 +376,7 @@ function renderTodo() {
   // 오늘 할 일 = due today or overdue by 정철 님's own schedule (dry soil is shown as a badge, it does not move a plant here)
   // 오늘 한 일 = watered or fed today;  다음 일정 = from tomorrow on, one heading per day
   // a plant stays under the last day it was watered/fed (오늘·어제·그제), so a watering with 추가 관수 shows its total for 3 days —
-  // unless it was marked 완료: then it leaves these lists at once (only 다음 일정 shows it)
+  // unless it was marked 완료: then it stays (dimmed, 「완료 ✓」) only through the day it was marked, then only 다음 일정 shows it
   const now = [], next = new Map(), unknown = [], doneBy = [[], [], []];
   let finishedToday = 0;
   for (const p of db.plants) {
@@ -385,29 +386,35 @@ function renderTodo() {
     const ago = lastDid ? diff(lastDid.date, today()) : 9;
     if (ago >= 0 && ago <= 2) {
       const did = logsOf(p.id).filter(l => (l.type === "water" || l.type === "fert") && l.date === lastDid.date);
-      if (!isFinished(p, did)) doneBy[ago].push([p, did]); else if (ago === 0) finishedToday++;
+      const fin = isFinished(p, did);
+      if (!fin || finishedOn(p, did) === today()) doneBy[ago].push([p, did, fin]);
+      if (fin && ago === 0) finishedToday++;
     }
     const min = Math.min(...ds.filter(d => !d.unknown).map(d => d.days));
     if (min <= 0) now.push([min, p]);
     else if (isFinite(min)) { const day = addDays(today(), min); if (!next.has(day)) next.set(day, []); next.get(day).push(p); }
   }
   now.sort((a, b) => a[0] - b[0]);
-  const done = doneBy[0], mist = mistDue(), mistNow = mist && mist.days <= 0;
+  const done = doneBy[0], mist = mistDue(), mistNow = mist && mist.days <= 0, mistToday = mist && mist.last === today();
   if (mist && !mistNow && !next.has(mist.date)) next.set(mist.date, []);
   const WD = ["일", "월", "화", "수", "목", "금", "토"], wd = s => WD[parse(s).getDay()];
   const dayHead = d => { const n = diff(today(), d); return `${n === 1 ? "내일" : n + "일 뒤"} · ${md(d)} (${wd(d)})`; };
   view.innerHTML =
     sensorTopHtml() +
     `<h2 style="font-size:17px;color:var(--ink)">오늘 할 일 · ${md(today())} (${wd(today())})${now.length ? ` · ${now.length}그루` : ""}</h2>` +
-    (mistNow ? mistCard(mist, true) : "") +
+    (mistNow ? mistCard(mist, true) : mistToday ? mistCard(mist, "done") : "") +
     (now.length ? now.map(x => todayRow(x[1])).join("") : mistNow ? "" : `<div class="empty">${done.length || finishedToday ? "오늘 할 일을 다 했습니다" : "오늘은 할 일이 없습니다"}</div>`) +
-    (done.length ? `<h2 style="font-size:17px;color:var(--ink)">오늘 한 일 · ${done.length}그루</h2>` + done.map(([p, did]) => doneRow(p, did, 0)).join("") : "") +
-    [1, 2].map(n => doneBy[n].length ? `<h2>${n === 1 ? "어제" : "그제"} 한 일 · ${md(addDays(today(), -n))}</h2>` + doneBy[n].map(([p, did]) => doneRow(p, did, n)).join("") : "").join("") +
+    (done.length ? `<h2 style="font-size:17px;color:var(--ink)">오늘 한 일 · ${done.length}그루</h2>` + done.map(([p, did, fin]) => doneRow(p, did, 0, fin)).join("") : "") +
+    [1, 2].map(n => doneBy[n].length ? `<h2>${n === 1 ? "어제" : "그제"} 한 일 · ${md(addDays(today(), -n))}</h2>` + doneBy[n].map(([p, did, fin]) => doneRow(p, did, n, fin)).join("") : "").join("") +
     (unknown.length ? `<h2>마지막 기록이 없음 — 물 준 날을 넣어 주세요</h2>${unknown.map(plantRow).join("")}` : "") +
     `<h2 style="font-size:17px;color:var(--ink);margin-top:28px">다음 일정</h2>` +
     [...next.keys()].sort().map(d => `<h2>${dayHead(d)}</h2>${mist && !mistNow && mist.date === d ? mistCard(mist, false) : ""}${next.get(d).map(p => todayRow(p, false)).join("")}`).join("");
   bindSensorTop();
   const md0 = document.getElementById("mistdone"); if (md0) md0.onclick = e => { e.stopPropagation(); mistDone(); };
+  const mu0 = document.getElementById("mistundo"); if (mu0) mu0.onclick = e => {
+    e.stopPropagation(); const ids = new Set(mistGroup().map(p => p.id));
+    db.log = db.log.filter(l => !(l.type === "mist" && l.date === today() && ids.has(l.plant))); save(); render(); toast("분무 완료를 풀었습니다");
+  };
 }
 function renderPlants() {
   const byLoc = {};
@@ -770,6 +777,7 @@ view.onclick = e => {
   if (e.target.closest(".todayamt input, .amtbox")) return;      // typing litres must not open the plant
   const z = e.target.closest("[data-snz]"); if (z) return openSnooze(z);
   const x = e.target.closest("[data-addx]"); if (x) return addExtra(x);
+  const uf = e.target.closest("[data-unfin]"); if (uf) { const p = db.plants.find(q => q.id === uf.dataset.unfin); if (p) setFinished(p, didOf(p), false); return; }
   const a = e.target.closest("[data-amt]"); if (a) return editAmount(a);
   const c = e.target.closest("[data-open]"); if (c) openPlant(c.dataset.open);
 };
@@ -816,12 +824,15 @@ function isFinished(p, did) {
   const ls = roundLogs(p, did); if (!ls.length) return false;
   return ls.every(l => l.done);
 }
+// the day it was marked (done: "YYYY-MM-DD"; older records carry true): a round finished today stays in its 한 일 list,
+// dimmed, with 「완료 ✓」 (tap = undo) until the day ends; from the next day it is gone
+const finishedOn = (p, did) => { const ds = roundLogs(p, did).map(l => l.done); return ds.every(d => typeof d === "string") ? ds.sort().pop() : ""; };
 function setFinished(p, did, on) {
-  for (const l of roundLogs(p, did)) { if (on) l.done = true; else delete l.done; }
+  for (const l of roundLogs(p, did)) { if (on) l.done = today(); else delete l.done; }
   save(); render();
   if (on) toast(`${p.name} 완료`, { label: "되돌리기", run: () => setFinished(p, did, false) }); else toast(`${p.name} 완료를 풀었습니다`);
 }
-function doneRow(p, did, ago = 0) {
+function doneRow(p, did, ago = 0, fin = false) {
   const w = waterRound(p), fert = did.filter(l => l.type === "fert");
   let parts = "";
   if (w && w.extras.length) {
@@ -830,14 +841,14 @@ function doneRow(p, did, ago = 0) {
     for (const l of w.extras) { if (!days.has(l.date)) days.set(l.date, []); days.get(l.date).push(`<button class="badge b-water amt" data-amt="${l.id}">${l.amount != null && l.amount !== "" ? signedL(Number(l.amount)) : "+?"}</button>`); }
     parts = [...days].map(([d, xs]) => `<span>${md(d)} ${xs.join(" ")}</span>`).join(" ");
   }
-  return `<div class="card plant done" data-when="${["t", "y", "2"][ago]}" data-open="${p.id}">
+  return `<div class="card plant done${fin ? " fin" : ""}" data-when="${["t", "y", "2"][ago]}" data-open="${p.id}">
       <div class="main"><div class="name">${esc(p.name)}</div><div class="loc">${esc(p.location)}${moistBadge(p)}</div>${parts ? `<div class="loc wparts">${parts}</div>` : ""}</div>
       <div class="todayamt">${w ? (w.main ? `💧<input type="number" inputmode="decimal" step="0.1" min="0" data-wl="${w.main.id}" data-plus="${w.plus}" value="${w.main.amount != null || w.plus ? w.total : ""}" placeholder="${p.waterL ?? "—"}">L` : `💧${w.total}L`) : ""}
-        <button class="badge b-water amt" data-addx="${p.id}">+ 추가</button></div>
+        ${fin ? `<button class="badge b-moist amt" data-unfin="${p.id}">완료 ✓</button>` : `<button class="badge b-water amt" data-addx="${p.id}">+ 추가</button>`}</div>
       <div class="badges">${w ? `<span class="badge b-moist">물 ✓</span>` : ""}${fert.map(l => `<button class="badge b-moist amt" data-amt="${l.id}">비료 ${amountText(l) || ""} ✓</button>`).join("")}</div></div>`;
 }
 // [+ 추가]: one tap on 0.5L or 1L adds that much (today — also when the watering started earlier); tap again to add more;
-// 완료 closes the watering (it leaves the 한 일 lists right away, [되돌리기] on the toast); 취소 leaves
+// 완료 closes the watering (dimmed with 「완료 ✓」 for the rest of that day, gone the next; [되돌리기] on the toast); 취소 leaves
 // −0.5L corrects an 추가 that ran out of the pot (배출) — the round's total and the next "💧4L +0.5L" count it
 const QUICK = [0.5, 1, -0.5];
 const signedL = n => `${n < 0 ? "−" : "+"}${Math.abs(r2(n))}L`;
@@ -929,7 +940,7 @@ pruneTrash();
 const removed = dedupe(); if (removed) setTimeout(() => toast(`같은 날 중복 기록 ${removed}건을 정리했습니다`), 300);
 save(); render();
 // ---- updates: check on every open/return; when a new version takes over, reload once (not while a plant is open) ----
-const APP_VERSION = "54";
+const APP_VERSION = "55";
 let pendingReload = false;
 if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname))) {
   const hadController = !!navigator.serviceWorker.controller;
